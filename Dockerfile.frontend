@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1.6
+# ---------- builder ----------
+FROM node:20-alpine AS builder
+
+WORKDIR /build
+
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN npm ci
+
+COPY frontend/ ./
+# NOTE: deliberately no ARG/ENV for VITE_API_AUTH_TOKEN. Vite inlines VITE_*
+# values into dist/, which nginx serves to every visitor — baking the API token
+# in would publish it. The dashboard asks for the token in the browser on the
+# first 401 and keeps it in session/localStorage instead (frontend/src/lib/api.js).
+RUN npm run build
+
+# ---------- runtime (nginx serves the static SPA) ----------
+FROM nginx:1.27-alpine AS runtime
+
+RUN rm /etc/nginx/conf.d/default.conf
+COPY docker/nginx.conf /etc/nginx/conf.d/hime.conf
+
+COPY --from=builder /build/dist /usr/share/nginx/html
+
+EXPOSE 5173
+
+CMD ["nginx", "-g", "daemon off;"]
